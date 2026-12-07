@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DHT11 — Статистика</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="container">
+
+    <h1>Мониторинг температуры и влажности</h1>
+    <p><a href="/graph">→ График температуры</a></p>
+
+    <div class="status">
+        <div class="status-title">Последнее сообщение от датчика</div>
+        <div id="sensor-status" class="status-value">Проверка...</div>
+        <div id="sensor-latest" class="status-sub"></div>
+    </div>
+
+    <div class="table-container">
+        <table>
+            <thead>
+            <tr>
+                <th>Дата/время</th>
+                <th>T ул.</th>
+                <th>T дом</th>
+                <th>Вл. дом</th>
+            </tr>
+            </thead>
+            <tbody id="rows">
+            <tr>
+                <td colspan="4" class="empty">Загрузка…</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="footer" id="footer"></div>
+</div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

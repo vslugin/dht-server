@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DHT11 — График</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="container">
+
+    <h1>График изменения температуры</h1>
+    <p>
+        <a href="/" class="back-link">← Таблица</a>
+    </p>
+
+    <div class="controls">
+        <button class="secondary" data-range="12h">12 ч.</button>
+        <button class="secondary" data-range="24h">24 ч.</button>
+        <button class="secondary active" data-range="3d">3 д.</button>
+        <button class="secondary" data-range="7d">7 д.</button>
+        <button class="secondary" data-range="30d">30 д.</button>
+        <button class="secondary" data-range="all">Всё</button>
+        <label>С <input type="datetime-local" id="from"></label>
+        <label>По <input type="datetime-local" id="to"></label>
+        <button id="apply">Применить</button>
+    </div>
+
+    <div class="chart-wrap">
+        <canvas id="chart"></canvas>
+        <div class="legend">
+            <span class="legend-item"><span class="legend-swatch" style="background:#1e88e5"></span>В помещении</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#e53935"></span>На улице</span>
+        </div>
+        <div class="tooltip" id="tooltip"></div>
+    </div>
+
+    <div class="info" id="info">Загрузка…</div>
+</div>
+
+<div id="loader" class="loader-overlay" aria-hidden="true">
+    <div class="loader-box">
+        <div class="loader-spinner"></div>
+        <div class="loader-text">Загрузка данных…</div>
+    </div>
+</div>
+
+<script src="/graph.js" type="module"></script>
+</body>
+</html>
