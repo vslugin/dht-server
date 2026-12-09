@@ -28,10 +28,26 @@ const fromInput = getElement<HTMLInputElement>('from');
 const toInput = getElement<HTMLInputElement>('to');
 const loader = getElement<HTMLDivElement>('loader');
 const loaderText = loader.querySelector<HTMLElement>('.loader-text') as HTMLElement;
+const DEBUG = true;
+const debugLog = document.getElementById('debug-log');
 
 let points: ChartPoint[] = [];
 let hoverIndex = -1;
 let plot: Plot | null = null;
+
+function debug(message: string): void {
+    if (!DEBUG || !debugLog) return;
+    const time = new Date().toLocaleTimeString('ru-RU');
+    debugLog.textContent += '\n[' + time + '] ' + message;
+}
+
+debug('graph.js запущен');
+debug('UA: ' + navigator.userAgent);
+debug('Canvas: ' + canvas.clientWidth + 'x' + canvas.clientHeight);
+window.onerror = (message, source, line, column) => {
+    debug('window.onerror: ' + message + ' (' + source + ':' + line + ':' + column + ')');
+    return false;
+};
 
 const fmtLocal = (ts: number): string => {
     const d = new Date(ts);
@@ -56,7 +72,13 @@ function resize(): void {
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(rect.width * dpr);
     canvas.height = Math.round(rect.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (typeof ctx.setTransform === 'function') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+        // Старые Android WebView не знают CanvasRenderingContext2D.setTransform.
+        ctx.save();
+        ctx.scale(dpr, dpr);
+    }
     draw();
 }
 
@@ -64,33 +86,84 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-async function load(): Promise<void> {
+function loadJson<T>(url: string, callback: (error: Error | null, data?: T) => void): void {
+    debug('XHR open: ' + url);
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.setRequestHeader('Cache-Control', 'no-cache');
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState !== 4) return;
+        debug('XHR response: status=' + xhr.status + ', bytes=' + xhr.responseText.length);
+        if (xhr.status < 200 || xhr.status >= 300) {
+            callback(new Error('HTTP ' + xhr.status));
+            return;
+        }
+        let data: T;
+        try {
+            data = JSON.parse(xhr.responseText) as T;
+        } catch (error: unknown) {
+            debug('JSON parse error: ' + errorMessage(error));
+            callback(new Error('Некорректный JSON: ' + errorMessage(error)));
+            return;
+        }
+        debug('JSON разобран успешно');
+        // Ошибки обработки данных не должны маскироваться под ошибку JSON.parse.
+        callback(null, data);
+    };
+    xhr.onerror = () => {
+        debug('XHR network error');
+        callback(new Error('Ошибка сети'));
+    };
+    xhr.ontimeout = () => {
+        debug('XHR timeout');
+        callback(new Error('Таймаут сети'));
+    };
+    xhr.send();
+    debug('XHR send');
+}
+
+function encodeQuery(value: string): string {
+    return encodeURIComponent(value).replace(/%20/g, '+');
+}
+
+function makeQuery(): string {
+    const values: string[] = [];
+    if (fromInput.value) values.push('from=' + encodeQuery(new Date(fromInput.value).toISOString()));
+    if (toInput.value) values.push('to=' + encodeQuery(new Date(toInput.value).toISOString()));
+    return values.join('&');
+}
+
+function load(): void {
+    debug('load начат');
     showLoader();
     info.textContent = 'Загрузка…';
-    const params = new URLSearchParams();
-    if (fromInput.value) params.set('from', new Date(fromInput.value).toISOString());
-    if (toInput.value) params.set('to', new Date(toInput.value).toISOString());
+    const query = makeQuery();
+    debug('query: ' + query);
 
-    try {
-        const res = await fetch('/api/data?' + params.toString(), {cache: 'no-store'});
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json() as ChartResponse;
+    loadJson<ChartResponse>('/api/data?' + query, (error, json) => {
+        if (error || !json) {
+            debug('load error: ' + errorMessage(error));
+            info.textContent = 'Ошибка загрузки: ' + errorMessage(error);
+            hideLoader();
+            return;
+        }
         points = json.points;
+        debug('Точек получено: ' + points.length);
         info.textContent = 'Точек: ' + points.length
             + (json.from !== null ? ' | с ' + new Date(json.from).toLocaleString('ru-RU') : '')
             + (json.to !== null ? ' | по ' + new Date(json.to).toLocaleString('ru-RU') : '');
         hoverIndex = -1;
         draw();
-    } catch (error: unknown) {
-        info.textContent = 'Ошибка загрузки: ' + errorMessage(error);
-    } finally {
+        debug('draw завершён');
         hideLoader();
-    }
+    });
 }
 
 function niceStep(range: number, targetTicks: number): number {
     const raw = range / targetTicks;
-    const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+    // Math.log10 отсутствует в старых Android WebView.
+    const log10 = Math.log(raw) / Math.LN10;
+    const pow = Math.pow(10, Math.floor(log10));
     const norm = raw / pow;
     let step: number;
     if (norm < 1.5) step = 1;
@@ -304,11 +377,16 @@ const RANGE_MS = {
 } as const;
 type RangeKey = keyof typeof RANGE_MS | 'all';
 
-document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach(btn => {
+const rangeButtons = document.querySelectorAll('[data-range]');
+debug('Кнопок диапазона: ' + rangeButtons.length);
+for (let rangeIndex = 0; rangeIndex < rangeButtons.length; rangeIndex++) {
+    const btn = rangeButtons[rangeIndex] as HTMLButtonElement;
     btn.addEventListener('click', () => {
-        document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach(button => button.classList.remove('active'));
+        for (let buttonIndex = 0; buttonIndex < rangeButtons.length; buttonIndex++) {
+            (rangeButtons[buttonIndex] as HTMLButtonElement).classList.remove('active');
+        }
         btn.classList.add('active');
-        const range = btn.dataset.range as RangeKey | undefined;
+        const range = btn.getAttribute('data-range') as RangeKey | null;
         if (!range) return;
         const now = new Date();
         if (range === 'all') {
@@ -324,7 +402,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach(btn => {
         }
         void load();
     });
-});
+}
 
 window.addEventListener('resize', resize);
 

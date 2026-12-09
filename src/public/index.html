@@ -37,7 +37,25 @@
     </div>
 
     <div class="footer" id="footer"></div>
+    <!-- DEBUG_PANEL_START -->
+    <details class="debug-panel" open>
+        <summary>Диагностика</summary>
+        <pre id="debug-log">Ожидание запуска JavaScript…</pre>
+    </details>
+    <!-- DEBUG_PANEL_END -->
 </div>
+<!-- DEBUG_SCRIPT_START -->
+<script>
+    (function () {
+        var log = document.getElementById('debug-log');
+        window.onerror = function (message, source, line, column, error) {
+            log.textContent += '\n[window.onerror] ' + message +
+                ' (' + source + ':' + line + ':' + column + ')' +
+                (error && error.stack ? '\n' + error.stack : '');
+        };
+    }());
+</script>
+<!-- DEBUG_SCRIPT_END -->
 <script src="/app.js"></script>
 </body>
 </html>

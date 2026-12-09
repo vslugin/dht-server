@@ -210,6 +210,27 @@ canvas {
     font-size: 13px;
 }
 
+.debug-panel {
+    margin-top: 18px;
+    background: #263238;
+    color: #d7e3e8;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font: 12px/1.45 monospace;
+}
+
+.debug-panel summary {
+    cursor: pointer;
+    color: #90caf9;
+    font: 13px Arial, sans-serif;
+}
+
+.debug-panel pre {
+    margin: 10px 0 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
 @media (max-width: 600px) {
     body {
         padding: 12px;

@@ -4,7 +4,7 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && tsc -p tsconfig.graph.json && cp src/public/*.html src/public/*.css dist/public/",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && tsc -p tsconfig.graph.json && cp src/public/*.html src/public/*.css dist/public/ && node scripts/build-public.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit && tsc -p tsconfig.graph.json --noEmit",
     "start": "node dist/index.js",
     "dev": "nodemon",

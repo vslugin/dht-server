@@ -22,11 +22,27 @@ const statusEl = getElement<HTMLDivElement>('sensor-status');
 const latestEl = getElement<HTMLDivElement>('sensor-latest');
 const rowsEl = getElement<HTMLTableSectionElement>('rows');
 const footerEl = getElement<HTMLDivElement>('footer');
-const relativeTime = new Intl.RelativeTimeFormat('ru', {numeric: 'auto'});
+const DEBUG = true;
+const debugLog = document.getElementById('debug-log');
 
 let lastTimestamp: number | null = null;
 let offlineTimeout = 10 * 60 * 1000;
 let loading = false;
+
+function debug(message: string): void {
+    if (!DEBUG || !debugLog) return;
+    const time = new Date().toLocaleTimeString('ru-RU');
+    debugLog.textContent += '\n[' + time + '] ' + message;
+}
+
+debug('app.js запущен');
+debug('UA: ' + navigator.userAgent);
+debug('replaceChildren: ' + (typeof rowsEl.replaceChildren));
+debug('XMLHttpRequest: ' + (typeof XMLHttpRequest));
+window.onerror = (message, source, line, column) => {
+    debug('window.onerror: ' + message + ' (' + source + ':' + line + ':' + column + ')');
+    return false;
+};
 
 const fmtMoscow = (ts: number): string => new Date(ts).toLocaleString('ru-RU', {
     timeZone: 'Europe/Moscow',
@@ -36,12 +52,13 @@ const fmtMoscow = (ts: number): string => new Date(ts).toLocaleString('ru-RU', {
 
 function formatAge(ms: number): string {
     const s = Math.floor(ms / 1000);
-    if (s < 60) return relativeTime.format(-s, 'second');
+    if (s < 60) return 'только что';
     const m = Math.floor(s / 60);
-    if (m < 60) return relativeTime.format(-m, 'minute');
+    if (m < 60) return m + ' ' + (m === 1 ? 'минуту' : 'минут') + ' назад';
     const h = Math.floor(m / 60);
-    if (h < 24) return relativeTime.format(-h, 'hour');
-    return relativeTime.format(-Math.floor(h / 24), 'day');
+    if (h < 24) return h + ' ' + (h === 1 ? 'час' : 'часов') + ' назад';
+    const d = Math.floor(h / 24);
+    return d + ' ' + (d === 1 ? 'день' : 'дней') + ' назад';
 }
 
 function updateStatus(): void {
@@ -61,6 +78,7 @@ function updateStatus(): void {
 }
 
 function renderTable(points: SensorPoint[]): void {
+    debug('renderTable: ' + points.length + ' точек');
     const rows = [...points].reverse();
     if (!rows.length) {
         rowsEl.innerHTML = '<tr><td colspan="4" class="empty">Нет данных</td></tr>';
@@ -78,10 +96,19 @@ function renderTable(points: SensorPoint[]): void {
         tdT.textContent = item.v.toFixed(1) + ' °C';
         const tdH = document.createElement('td');
         tdH.textContent = item.h.toFixed(1) + ' %';
-        tr.append(tdTime, tdO, tdT, tdH);
-        frag.append(tr);
+        tr.appendChild(tdTime);
+        tr.appendChild(tdO);
+        tr.appendChild(tdT);
+        tr.appendChild(tdH);
+        frag.appendChild(tr);
     });
-    rowsEl.replaceChildren(frag);
+    if (typeof rowsEl.replaceChildren === 'function') {
+        rowsEl.replaceChildren(frag);
+    } else {
+        while (rowsEl.firstChild) rowsEl.removeChild(rowsEl.firstChild);
+        rowsEl.appendChild(frag);
+    }
+    debug('renderTable завершён');
 }
 
 function renderLatest(points: SensorPoint[]): void {
@@ -103,24 +130,55 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-async function load(): Promise<void> {
+function loadJson<T>(url: string, callback: (error: Error | null, data?: T) => void): void {
+    debug('XHR open: ' + url);
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.setRequestHeader('Cache-Control', 'no-cache');
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState !== 4) return;
+        debug('XHR response: status=' + xhr.status + ', bytes=' + xhr.responseText.length);
+        if (xhr.status < 200 || xhr.status >= 300) {
+            callback(new Error('HTTP ' + xhr.status));
+            return;
+        }
+        try {
+            callback(null, JSON.parse(xhr.responseText) as T);
+            debug('JSON разобран успешно');
+        } catch (error: unknown) {
+            debug('JSON parse error: ' + errorMessage(error));
+            callback(new Error('Некорректный JSON: ' + errorMessage(error)));
+        }
+    };
+    xhr.onerror = () => {
+        debug('XHR network error');
+        callback(new Error('Ошибка сети'));
+    };
+    xhr.send();
+    debug('XHR send');
+}
+
+function load(): void {
+    debug('load начат');
     if (loading) return;
     loading = true;
-    try {
-        const res = await fetch('/api/data', {cache: 'no-store'});
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json() as DataResponse;
+    loadJson<DataResponse>('/api/data', (error, json) => {
+        if (error || !json) {
+            debug('load error: ' + errorMessage(error));
+            statusEl.textContent = 'Ошибка загрузки: ' + errorMessage(error);
+            statusEl.className = 'status-value offline';
+            loading = false;
+            return;
+        }
         offlineTimeout = json.offlineTimeout ?? offlineTimeout;
+        debug('Получено точек: ' + json.points.length + ', count=' + json.count);
         renderLatest(json.points);
         renderTable(json.points);
         renderFooter(json.count);
         updateStatus();
-    } catch (error: unknown) {
-        statusEl.textContent = 'Ошибка загрузки: ' + errorMessage(error);
-        statusEl.className = 'status-value offline';
-    } finally {
+        debug('load завершён');
         loading = false;
-    }
+    });
 }
 
 void load();
