@@ -5,28 +5,17 @@ import {apiRouter} from './routes/api.js';
 import {pagesRouter} from './routes/pages.js';
 
 const app = express();
-
 app.disable('x-powered-by');
-
-// Статика (css/js)
 app.use(express.static(PUBLIC_DIR, {index: false}));
-
-// HTML-страницы
 app.use(pagesRouter);
-
-// API
 app.use('/api', apiRouter);
-
-// Приём данных от датчика
 app.use(sensorRouter);
 
-// 404
 app.use((_req, res) => {
     res.status(404).type('text/plain').send('Not found');
 });
 
-// Ошибки
-app.use((error, _req, res, _next) => {
+app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error('Unhandled error:', error);
     res.status(500).type('text/plain').send('Internal server error');
 });
@@ -39,7 +28,7 @@ const server = app.listen(PORT, HOST, () => {
     console.log(`Offline after: ${OFFLINE_TIMEOUT / 60000} min`);
 });
 
-server.on('error', (error) => {
+server.on('error', (error: Error) => {
     console.error('HTTP server error:', error);
     process.exitCode = 1;
 });

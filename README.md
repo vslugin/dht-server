@@ -1,36 +1,37 @@
 # Быстрый старт
 
-## Важно!
+## Требования
 
-Пред стартом проверь, что строка
-
-```ExecStart=/usr/local/bin/node /opt/dht-server/src/index.js```
-
-в файле
-
-```create-and-run-systemd-unit.sh```
-
-соответствует настройкам вашего сервера.
+- Node.js 20+
+- npm
 
 ## Старт
 
-```
+```bash
 cd /opt
 git clone https://github.com/vslugin/dht-server.git
 cd dht-server
-```
-
-Файл настроек
-
-```
+npm ci
 cp .env.example .env
+npm run build
 ```
 
-В нём не лишним будет сменить координаты запроса погоды на нужные!
+В `.env` можно поменять координаты и параметры запроса погоды.
 
-```
+Для установки systemd-сервиса проверь путь к Node.js и проекту в
+`create-and-run-systemd-unit.sh`, затем выполни:
+
+```bash
 chmod +x create-and-run-systemd-unit.sh
 ./create-and-run-systemd-unit.sh
+```
+
+Production-сервер запускается из `dist/index.js`. Исходники TypeScript находятся в `src`.
+
+Для разработки:
+
+```bash
+npm run dev
 ```
 
 ## Мониторинг
@@ -41,10 +42,10 @@ chmod +x create-and-run-systemd-unit.sh
 
 ## Отправка данных
 
-Например, с NodeMCU или другой платы на базе ESP8266...
+Например, с NodeMCU или другой платы на базе ESP8266.
 
 Пример отправки клиентом curl:
 
-```
+```bash
 curl "http://127.0.0.1:8080/dht11?t=10.5&h=45.2"
 ```

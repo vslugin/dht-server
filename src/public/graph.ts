@@ -1,34 +1,57 @@
-const canvas = document.getElementById('chart');
-const ctx = canvas.getContext('2d');
-const tooltip = document.getElementById('tooltip');
-const info = document.getElementById('info');
-const fromInput = document.getElementById('from');
-const toInput = document.getElementById('to');
-const loader = document.getElementById('loader');
+type ChartPoint = {
+    t: number;
+    v: number;
+    h: number;
+    o: number | null;
+};
 
-let points = [];        // [{t, v, h, o}] — o может быть null
+type ChartResponse = {
+    points: ChartPoint[];
+    from: number | null;
+    to: number | null;
+};
+
+type Plot = {x: number; y: number; w: number; h: number};
+
+function getElement<T extends HTMLElement>(id: string): T {
+    const element = document.getElementById(id);
+    if (!element) throw new Error(`Element #${id} not found`);
+    return element as T;
+}
+
+const canvas = getElement<HTMLCanvasElement>('chart');
+const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+
+const tooltip = getElement<HTMLDivElement>('tooltip');
+const info = getElement<HTMLDivElement>('info');
+const fromInput = getElement<HTMLInputElement>('from');
+const toInput = getElement<HTMLInputElement>('to');
+const loader = getElement<HTMLDivElement>('loader');
+const loaderText = loader.querySelector<HTMLElement>('.loader-text') as HTMLElement;
+
+let points: ChartPoint[] = [];
 let hoverIndex = -1;
-let plot = null;
+let plot: Plot | null = null;
 
-const fmtLocal = (ts) => {
+const fmtLocal = (ts: number): string => {
     const d = new Date(ts);
-    const pad = n => String(n).padStart(2, '0');
+    const pad = (n: number): string => (n < 10 ? '0' : '') + n;
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
         + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 };
 
-function showLoader(text = 'Загрузка данных…') {
-    loader.querySelector('.loader-text').textContent = text;
+function showLoader(text = 'Загрузка данных…'): void {
+    loaderText.textContent = text;
     loader.classList.add('visible');
     loader.setAttribute('aria-hidden', 'false');
 }
 
-function hideLoader() {
+function hideLoader(): void {
     loader.classList.remove('visible');
     loader.setAttribute('aria-hidden', 'true');
 }
 
-function resize() {
+function resize(): void {
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(rect.width * dpr);
@@ -37,10 +60,13 @@ function resize() {
     draw();
 }
 
-async function load() {
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+async function load(): Promise<void> {
     showLoader();
     info.textContent = 'Загрузка…';
-
     const params = new URLSearchParams();
     if (fromInput.value) params.set('from', new Date(fromInput.value).toISOString());
     if (toInput.value) params.set('to', new Date(toInput.value).toISOString());
@@ -48,27 +74,25 @@ async function load() {
     try {
         const res = await fetch('/api/data?' + params.toString(), {cache: 'no-store'});
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json();
-
-        points = json.points; // [{t, v, h, o, d}], o === null если погоды не было
-
+        const json = await res.json() as ChartResponse;
+        points = json.points;
         info.textContent = 'Точек: ' + points.length
-            + (json.from ? ' | с ' + new Date(json.from).toLocaleString('ru-RU') : '')
-            + (json.to ? ' | по ' + new Date(json.to).toLocaleString('ru-RU') : '');
+            + (json.from !== null ? ' | с ' + new Date(json.from).toLocaleString('ru-RU') : '')
+            + (json.to !== null ? ' | по ' + new Date(json.to).toLocaleString('ru-RU') : '');
         hoverIndex = -1;
         draw();
-    } catch (e) {
-        info.textContent = 'Ошибка загрузки: ' + e.message;
+    } catch (error: unknown) {
+        info.textContent = 'Ошибка загрузки: ' + errorMessage(error);
     } finally {
         hideLoader();
     }
 }
 
-function niceStep(range, targetTicks) {
+function niceStep(range: number, targetTicks: number): number {
     const raw = range / targetTicks;
     const pow = Math.pow(10, Math.floor(Math.log10(raw)));
     const norm = raw / pow;
-    let step;
+    let step: number;
     if (norm < 1.5) step = 1;
     else if (norm < 3) step = 2;
     else if (norm < 7) step = 5;
@@ -76,7 +100,7 @@ function niceStep(range, targetTicks) {
     return step * pow;
 }
 
-function draw() {
+function draw(): void {
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
     ctx.clearRect(0, 0, W, H);
@@ -94,16 +118,10 @@ function draw() {
         return;
     }
 
-    // --- диапазоны ---
     const xs = points.map(p => p.t);
     const indoorValues = points.map(p => p.v);
-    const outdoorValues = points
-        .map(p => p.o)
-        .filter(v => v !== null && v !== undefined);
-
+    const outdoorValues = points.map(p => p.o).filter((v): v is number => v !== null);
     let minX = Math.min(...xs), maxX = Math.max(...xs);
-
-    // общая шкала Y: и комната, и улица
     let minY = Math.min(...indoorValues, ...outdoorValues);
     let maxY = Math.max(...indoorValues, ...outdoorValues);
 
@@ -119,16 +137,13 @@ function draw() {
     const padY = (maxY - minY) * 0.1;
     minY -= padY;
     maxY += padY;
+    const X = (t: number): number => padL + ((t - minX) / (maxX - minX)) * plotW;
+    const Y = (v: number): number => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
 
-    const X = t => padL + ((t - minX) / (maxX - minX)) * plotW;
-    const Y = v => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
-
-    // --- сетка ---
     ctx.strokeStyle = '#eceff1';
     ctx.lineWidth = 1;
     ctx.font = '11px Arial';
     ctx.fillStyle = '#78909c';
-
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     const yStep = niceStep(maxY - minY, 6);
@@ -150,13 +165,11 @@ function draw() {
         ctx.moveTo(x, padT);
         ctx.lineTo(x, padT + plotH);
         ctx.stroke();
-        const label = new Date(t).toLocaleString('ru-RU', {
+        ctx.fillText(new Date(t).toLocaleString('ru-RU', {
             day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
-        });
-        ctx.fillText(label, x, padT + plotH + 6);
+        }), x, padT + plotH + 6);
     }
 
-    // --- оси ---
     ctx.strokeStyle = '#cfd8dc';
     ctx.beginPath();
     ctx.moveTo(padL, padT);
@@ -164,7 +177,6 @@ function draw() {
     ctx.lineTo(padL + plotW, padT + plotH);
     ctx.stroke();
 
-    // --- линия: комната (синяя) ---
     ctx.strokeStyle = '#1e88e5';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -174,7 +186,6 @@ function draw() {
     });
     ctx.stroke();
 
-    // точки комнатной температуры
     if (points.length <= 500) {
         ctx.fillStyle = '#1e88e5';
         points.forEach(p => {
@@ -184,13 +195,12 @@ function draw() {
         });
     }
 
-    // --- линия: улица (красная), с разрывами на null ---
     ctx.strokeStyle = '#e53935';
     ctx.lineWidth = 2;
     ctx.beginPath();
     let segmentStarted = false;
     for (const p of points) {
-        if (p.o === null || p.o === undefined) {
+        if (p.o === null) {
             segmentStarted = false;
             continue;
         }
@@ -204,55 +214,39 @@ function draw() {
     }
     ctx.stroke();
 
-    // точки уличной температуры
     if (points.length <= 500) {
         ctx.fillStyle = '#e53935';
         points.forEach(p => {
-            if (p.o === null || p.o === undefined) return;
+            if (p.o === null) return;
             ctx.beginPath();
             ctx.arc(X(p.t), Y(p.o), 2.5, 0, Math.PI * 2);
             ctx.fill();
         });
     }
 
-    // --- hover ---
     if (hoverIndex >= 0 && points[hoverIndex]) {
         const p = points[hoverIndex];
         const x = X(p.t);
         const yIndoor = Y(p.v);
-
-        // вертикальная направляющая
         ctx.strokeStyle = '#263746';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x, padT);
         ctx.lineTo(x, padT + plotH);
         ctx.stroke();
-
-        // точка комнатной температуры
         ctx.fillStyle = '#263746';
         ctx.beginPath();
         ctx.arc(x, yIndoor, 4, 0, Math.PI * 2);
         ctx.fill();
-
-        // точка уличной температуры (если есть)
-        if (p.o !== null && p.o !== undefined) {
+        if (p.o !== null) {
             ctx.beginPath();
             ctx.arc(x, Y(p.o), 4, 0, Math.PI * 2);
             ctx.fill();
         }
-
-        const outdoorText = (p.o === null || p.o === undefined)
-            ? '—'
-            : p.o.toFixed(1) + ' °C';
-
-        tooltip.textContent =
-            new Date(p.t).toLocaleString('ru-RU')
+        const outdoorText = p.o === null ? '—' : p.o.toFixed(1) + ' °C';
+        tooltip.textContent = new Date(p.t).toLocaleString('ru-RU')
             + ' — комната: ' + p.v.toFixed(1) + ' °C'
-            + ' / ' + p.h.toFixed(1) + ' %'
-            + ' | улица: ' + outdoorText;
-
-        // привязываем тултип к точке комнатной температуры
+            + ' / ' + p.h.toFixed(1) + ' % | улица: ' + outdoorText;
         tooltip.style.left = (canvas.offsetLeft + x) + 'px';
         tooltip.style.top = (canvas.offsetTop + yIndoor) + 'px';
         tooltip.classList.add('visible');
@@ -261,7 +255,7 @@ function draw() {
     }
 }
 
-function findNearest(clientX) {
+function findNearest(clientX: number): number {
     if (!points.length || !plot) return -1;
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
@@ -279,22 +273,20 @@ function findNearest(clientX) {
     return best;
 }
 
-// Начало суток для даты (локальное время)
-function startOfDay(d) {
-    const r = new Date(d);
-    r.setHours(0, 0, 0, 0);
-    return r;
+function startOfDay(d: Date): Date {
+    const result = new Date(d);
+    result.setHours(0, 0, 0, 0);
+    return result;
 }
 
-// Конец суток для даты (локальное время)
-function endOfDay(d) {
-    const r = new Date(d);
-    r.setHours(23, 59, 0, 0);
-    return r;
+function endOfDay(d: Date): Date {
+    const result = new Date(d);
+    result.setHours(23, 59, 0, 0);
+    return result;
 }
 
-canvas.addEventListener('mousemove', (e) => {
-    hoverIndex = findNearest(e.clientX);
+canvas.addEventListener('mousemove', (event: MouseEvent) => {
+    hoverIndex = findNearest(event.clientX);
     draw();
 });
 canvas.addEventListener('mouseleave', () => {
@@ -302,54 +294,45 @@ canvas.addEventListener('mouseleave', () => {
     draw();
 });
 
-document.getElementById('apply').addEventListener('click', load);
-document.querySelectorAll('[data-range]').forEach(btn => {
+getElement<HTMLButtonElement>('apply').addEventListener('click', () => void load());
+const RANGE_MS = {
+    '12h': 12 * 3600 * 1000,
+    '24h': 864e5,
+    '3d': 3 * 864e5,
+    '7d': 7 * 864e5,
+    '30d': 30 * 864e5,
+} as const;
+type RangeKey = keyof typeof RANGE_MS | 'all';
+
+document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach(btn => {
     btn.addEventListener('click', () => {
-        document.querySelectorAll('[data-range]').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach(button => button.classList.remove('active'));
         btn.classList.add('active');
-
-        const r = btn.dataset.range;
+        const range = btn.dataset.range as RangeKey | undefined;
+        if (!range) return;
         const now = new Date();
-
-        const RANGE_MS = {
-            '12h': 12 * 3600 * 1000,
-            '24h': 864e5,
-            '3d': 3 * 864e5,
-            '7d': 7 * 864e5,
-            '30d': 30 * 864e5,
-        };
-
-        if (r === 'all') {
+        if (range === 'all') {
             fromInput.value = '';
             toInput.value = '';
-        } else if (r === '12h') {
-            const from = new Date(now.getTime() - RANGE_MS[r]);
-            fromInput.value = fmtLocal(from.getTime());
+        } else if (range === '12h') {
+            fromInput.value = fmtLocal(now.getTime() - RANGE_MS[range]);
             toInput.value = fmtLocal(now.getTime());
         } else {
-            const days = RANGE_MS[r] / 864e5;
-            const from = startOfDay(new Date(now.getTime() - (days - 1) * 864e5));
-            const to = endOfDay(now);
-            fromInput.value = fmtLocal(from.getTime());
-            toInput.value = fmtLocal(to.getTime());
+            const days = RANGE_MS[range] / 864e5;
+            fromInput.value = fmtLocal(startOfDay(new Date(now.getTime() - (days - 1) * 864e5)).getTime());
+            toInput.value = fmtLocal(endOfDay(now).getTime());
         }
-        load();
+        void load();
     });
 });
 
 window.addEventListener('resize', resize);
 
-// старт: последние 3 дня, с 00:00 первого дня
-{
-    const now = new Date();
-    const from = startOfDay(new Date(now.getTime() - 2 * 864e5));
-    const to = endOfDay(now);
-    fromInput.value = fmtLocal(from.getTime());
-    toInput.value = fmtLocal(to.getTime());
-
-    const btn = document.querySelector('[data-range="3d"]');
-    if (btn) btn.classList.add('active');
-}
+const now = new Date();
+fromInput.value = fmtLocal(startOfDay(new Date(now.getTime() - 2 * 864e5)).getTime());
+toInput.value = fmtLocal(endOfDay(now).getTime());
+document.querySelector<HTMLButtonElement>('[data-range="3d"]')?.classList.add('active');
 
 resize();
-load();
+void load();
+

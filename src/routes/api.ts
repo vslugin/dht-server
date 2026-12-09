@@ -4,13 +4,20 @@ import {OFFLINE_TIMEOUT} from '../config.js';
 
 export const apiRouter = Router();
 
+function queryString(value: unknown): string | undefined {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+    return undefined;
+}
+
 apiRouter.get('/data', async (req, res) => {
     try {
         const fromRaw = req.query.from;
         const toRaw = req.query.to;
-
-        const fromTs = fromRaw ? Date.parse(fromRaw) : null;
-        const toTs = toRaw ? Date.parse(toRaw) : null;
+        const fromValue = queryString(fromRaw);
+        const toValue = queryString(toRaw);
+        const fromTs = fromValue === undefined ? null : Date.parse(fromValue);
+        const toTs = toValue === undefined ? null : Date.parse(toValue);
 
         if (fromRaw !== undefined && !Number.isFinite(fromTs)) {
             res.status(400).json({error: 'Invalid "from"'});
@@ -21,10 +28,8 @@ apiRouter.get('/data', async (req, res) => {
             return;
         }
 
-        const all = await readData(); // по убыванию
-        const filtered = filterByRange(all, fromTs, toTs)
-            .slice()
-            .sort((a, b) => a.timestamp - b.timestamp); // для графика — по возрастанию
+        const all = await readData();
+        const filtered = filterByRange(all, fromTs, toTs).slice().sort((a, b) => a.timestamp - b.timestamp);
 
         res.set('Cache-Control', 'no-store');
         res.json({

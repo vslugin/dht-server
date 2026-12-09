@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ES5",
+    "module": "none",
+    "moduleResolution": "classic",
+    "lib": ["ES2015", "ES2020.Intl", "DOM"],
+    "types": []
+  },
+  "include": ["src/public/app.ts"],
+  "exclude": []
+}

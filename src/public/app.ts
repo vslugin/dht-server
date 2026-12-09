@@ -1,34 +1,50 @@
-const statusEl = document.getElementById('sensor-status');
-const latestEl = document.getElementById('sensor-latest');
-const rowsEl = document.getElementById('rows');
-const footerEl = document.getElementById('footer');
+type SensorPoint = {
+    t: number;
+    o: number | null;
+    v: number;
+    h: number;
+    d: string;
+};
 
+type DataResponse = {
+    offlineTimeout?: number;
+    count: number;
+    points: SensorPoint[];
+};
+
+function getElement<T extends HTMLElement>(id: string): T {
+    const element = document.getElementById(id);
+    if (!element) throw new Error(`Element #${id} not found`);
+    return element as T;
+}
+
+const statusEl = getElement<HTMLDivElement>('sensor-status');
+const latestEl = getElement<HTMLDivElement>('sensor-latest');
+const rowsEl = getElement<HTMLTableSectionElement>('rows');
+const footerEl = getElement<HTMLDivElement>('footer');
 const relativeTime = new Intl.RelativeTimeFormat('ru', {numeric: 'auto'});
 
-let lastTimestamp = null;
+let lastTimestamp: number | null = null;
 let offlineTimeout = 10 * 60 * 1000;
-let latest = null;
-let allPoints = [];
 let loading = false;
 
-const fmtMoscow = (ts) => new Date(ts).toLocaleString('ru-RU', {
+const fmtMoscow = (ts: number): string => new Date(ts).toLocaleString('ru-RU', {
     timeZone: 'Europe/Moscow',
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit'
 });
 
-function formatAge(ms) {
+function formatAge(ms: number): string {
     const s = Math.floor(ms / 1000);
     if (s < 60) return relativeTime.format(-s, 'second');
     const m = Math.floor(s / 60);
     if (m < 60) return relativeTime.format(-m, 'minute');
     const h = Math.floor(m / 60);
     if (h < 24) return relativeTime.format(-h, 'hour');
-    const d = Math.floor(h / 24);
-    return relativeTime.format(-d, 'day');
+    return relativeTime.format(-Math.floor(h / 24), 'day');
 }
 
-function updateStatus() {
+function updateStatus(): void {
     if (lastTimestamp === null) {
         statusEl.textContent = 'Нет данных от датчика';
         statusEl.className = 'status-value offline';
@@ -44,79 +60,70 @@ function updateStatus() {
     }
 }
 
-function renderTable(points) {
-    // points приходят по возрастанию — для таблицы развернём
+function renderTable(points: SensorPoint[]): void {
     const rows = [...points].reverse();
-
     if (!rows.length) {
-        rowsEl.innerHTML = '<tr><td colspan="3" class="empty">Нет данных</td></tr>';
+        rowsEl.innerHTML = '<tr><td colspan="4" class="empty">Нет данных</td></tr>';
         return;
     }
 
     const frag = document.createDocumentFragment();
     rows.forEach(item => {
         const tr = document.createElement('tr');
-
         const tdTime = document.createElement('td');
         tdTime.textContent = fmtMoscow(item.t);
-
         const tdO = document.createElement('td');
-        tdO.textContent = item.o.toFixed(1) + ' °C';
-
+        tdO.textContent = item.o === null ? '—' : item.o.toFixed(1) + ' °C';
         const tdT = document.createElement('td');
         tdT.textContent = item.v.toFixed(1) + ' °C';
-
         const tdH = document.createElement('td');
         tdH.textContent = item.h.toFixed(1) + ' %';
-
         tr.append(tdTime, tdO, tdT, tdH);
         frag.append(tr);
     });
-
     rowsEl.replaceChildren(frag);
 }
 
-function renderLatest(points) {
+function renderLatest(points: SensorPoint[]): void {
     if (!points.length) {
-        latest = null;
+        lastTimestamp = null;
         latestEl.textContent = 'Данных пока нет';
         return;
     }
-    latest = points[points.length - 1]; // самый свежий
+    const latest = points[points.length - 1];
     lastTimestamp = latest.t;
-    latestEl.innerHTML =
-        `Температура: ${latest.v.toFixed(1)} °C &nbsp; | &nbsp; ` +
-        `Влажность: ${latest.h.toFixed(1)} %`;
+    latestEl.textContent = `Температура: ${latest.v.toFixed(1)} °C | Влажность: ${latest.h.toFixed(1)} %`;
 }
 
-function renderFooter(count) {
+function renderFooter(count: number): void {
     footerEl.textContent = `Всего записей: ${count} | Обновление каждые 10 секунд`;
 }
 
-async function load() {
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+async function load(): Promise<void> {
     if (loading) return;
     loading = true;
     try {
-        // на SPA-странице — весь диапазон; для больших CSV стоит ограничить
         const res = await fetch('/api/data', {cache: 'no-store'});
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json();
-
+        const json = await res.json() as DataResponse;
         offlineTimeout = json.offlineTimeout ?? offlineTimeout;
-        allPoints = json.points;
-
-        renderLatest(allPoints);
-        renderTable(allPoints);
+        renderLatest(json.points);
+        renderTable(json.points);
         renderFooter(json.count);
         updateStatus();
-    } catch (err) {
-        statusEl.textContent = 'Ошибка загрузки: ' + err.message;
+    } catch (error: unknown) {
+        statusEl.textContent = 'Ошибка загрузки: ' + errorMessage(error);
         statusEl.className = 'status-value offline';
     } finally {
         loading = false;
     }
 }
 
-load();
-setInterval(load, 10_000);        // данные
-setInterval(updateStatus, 1_000); // тикающее «N секунд назад»
+void load();
+setInterval(() => void load(), 10_000);
+setInterval(updateStatus, 1_000);
+

@@ -8,7 +8,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/dht-server
-ExecStart=/usr/local/bin/node /opt/dht-server/src/index.js
+ExecStart=/usr/local/bin/node /opt/dht-server/dist/index.js
 
 Restart=always
 RestartSec=5

@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.browser.json",
+  "include": ["src/public/graph.ts"],
+  "exclude": []
+}

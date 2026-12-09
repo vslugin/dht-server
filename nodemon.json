@@ -2,18 +2,17 @@
   "watch": [
     "src"
   ],
-  "ext": "js,json",
+  "ext": "ts,html,css",
   "ignore": [
     "data/**",
+    "dist/**",
     "node_modules/**",
     "*.log"
   ],
   "delay": 200,
   "verbose": false,
   "signal": "SIGTERM",
-  "execMap": {
-    "js": "node"
-  },
+  "exec": "tsx src/index.ts",
   "env": {
     "NODE_ENV": "development"
   }
